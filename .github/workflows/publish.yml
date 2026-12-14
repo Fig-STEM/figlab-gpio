@@ -1,0 +1,72 @@
+# Publishes figlab-gpio with PyPI trusted publishing (no tokens or passwords).
+#
+# - Publish a GitHub release whose tag is the version, e.g. v0.1.0, to publish
+#   to PyPI. The `pypi` environment's required reviewers must approve it.
+# - Run it by hand (Actions → Publish → Run workflow) for a dry run: it tests,
+#   builds and checks the package without publishing it.
+#
+# PyPI has a trusted publisher for this repository with workflow publish.yml
+# and environment `pypi`.
+
+name: Publish
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e '.[test]' build twine
+      - run: python -m pytest
+      - name: Versions must agree (pyproject.toml, __version__, release tag)
+        run: |
+          python - <<'EOF'
+          import os, sys, tomllib
+          import FigLab.GPIO
+          project = tomllib.load(open("pyproject.toml", "rb"))["project"]["version"]
+          module = FigLab.GPIO.__version__
+          problems = []
+          if module != project:
+              problems.append(f"FigLab.GPIO.__version__ is {module}, pyproject.toml says {project}")
+          if os.environ["GITHUB_EVENT_NAME"] == "release":
+              tag = os.environ["GITHUB_REF_NAME"]
+              if tag.removeprefix("v") != project:
+                  problems.append(f"release tag {tag} doesn't match version {project}")
+          if problems:
+              sys.exit("\n".join(problems))
+          print("version", project)
+          EOF
+      - run: python -m build
+      - run: twine check --strict dist/*
+      - name: FigLab must stay a namespace package
+        run: "! unzip -l dist/*.whl | grep -q 'FigLab/__init__.py'"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  pypi:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/figlab-gpio
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
