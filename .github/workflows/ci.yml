@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -19,6 +19,17 @@ jobs:
       - run: pip install -e '.[test]'
       - run: python -m pytest
       - run: python scripts/gen_pin_tables.py --check
+
+  test-python-3-9:
+    # Python 3.9 is past end of life and setup-python no longer has it for
+    # current Ubuntu runners, but older board images (Raspberry Pi OS bullseye)
+    # still ship it, so test it in the official Python image.
+    runs-on: ubuntu-latest
+    container: python:3.9-slim
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -e '.[test]'
+      - run: python -m pytest
 
   test-arm64:
     # Same tests on 64-bit ARM, where the gpiod wheel is the one boards install.
